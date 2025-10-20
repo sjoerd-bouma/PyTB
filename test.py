@@ -8,8 +8,9 @@ and produces an output HDF5 file + some debug plots
 import argparse
 import re
 import time
-import read
 import logging
+
+import write
 logging.basicConfig(format="%(levelname)s:%(asctime)s:%(name)s:%(message)s", datefmt="%H:%M:%S")
 
 logger = logging.getLogger('PyTB')
@@ -28,12 +29,14 @@ if __name__ == '__main__':
     if args.log: # log to file
         logger.addHandler(logging.FileHandler(filename.replace('.hdf5', '.log')))
 
-    # to find UDP packets in the tcpdump file,
-    # we use regex to match to the start of a packet
+    ## to find UDP packets in the tcpdump file,
+    ## we use regex to match to the start of a packet
     packet_start_re = re.compile(
         '\s+\d+\.\d+\.\d+\.\d+\.\d+ > \d+\.\d+\.\d+\.\d+\.\d+.*UDP.*')
+    ## matches 0.0.0.0.0 > 10.99.0.254.5000 (...) UDP (...)
+    ## or any other two addresses
 
-    writer = read.HDF5Writer(debug=args.debug)
+    writer = write.HDF5Writer(debug=args.debug)
 
     for inputfile in args.input:
         with open(inputfile, 'r') as f:
