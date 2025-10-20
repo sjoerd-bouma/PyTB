@@ -9,7 +9,8 @@ import h5py
 import os
 import struct
 import logging
-from collections import defaultdict
+
+np.set_printoptions(threshold=25) # for printing debug info
 
 logging.basicConfig(format="%(levelname)s:%(asctime)s:%(name)s:%(message)s", datefmt="%H:%M:%S")
 
@@ -204,6 +205,16 @@ class HDF5Writer:
         """
         Parse a UDP transient raw data packet
 
+        Parameters
+        ----------
+        packet : bytes
+            The UDP packet to read. Should be 7066 bytes
+            (66-byte header + 7000 bytes data).
+
+        Returns
+        -------
+        int
+           0 if successfully parsed, 1 if not.
         """
 
         try:
@@ -241,13 +252,15 @@ class HDF5Writer:
             n_packets = 0
             for key, d in self._packets.items():
                 hdrs = d['headers']
-                rsn, idx = np.unique([hdr['RSN'] for hdr in hdrs], return_index=True)
+                rsn, idx, counts = np.unique(
+                    [hdr['RSN'] for hdr in hdrs], return_index=True, return_counts=True)
 
                 # check for duplicates (same timestamp)
                 duplicate_packets = len(hdrs) - len(rsn)
                 if duplicate_packets:
                     logger.error(
-                        f'Station, antenna {key} contains {duplicate_packets} packets with duplicate timestamps.'
+                        f'Station, antenna {key} contains {duplicate_packets} packets with duplicate timestamps:'
+                        f" {str(rsn[counts>1])}"
                     )
 
                 # check that packets come in 2000 sample intervals
@@ -260,7 +273,7 @@ class HDF5Writer:
                     if any(weird_dt):
                         logger.error(
                             f"Station, antenna {key} contains {np.sum(weird_dt.astype(bool))} timestamps"
-                            f" that differ by {np.unique(weird_dt)[:25]} samples from the expectation (2000)."
+                            f" that differ by {str(np.unique(weird_dt))} samples from the expectation (2000)."
                         )
 
                     if missing:
@@ -271,14 +284,14 @@ class HDF5Writer:
                 # check that all packets come with the same source_info
                 # (= sampling rate, ...)
                 # TODO: double check that gn_index should always be constant
-                src_info, src_counts = np.unique(
+                src_info, src_index, src_counts = np.unique(
                     [hdr['source_info'] for hdr in hdrs],
-                    return_counts=True)
+                    return_index=True, return_counts=True)
 
                 if len(src_info) > 1:
                     logger.error(
                         f"{key} got different values for property 'source_info':"
-                        f" {src_info[:25]} occurring {src_counts[:25]} times..."
+                        f" {str(src_info)} occurring {str(src_counts)} times..."
                     )
                 # TODO - exclude packets with 'different' source info rather than
                 # pretending everything is okay?

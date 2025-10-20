@@ -9,16 +9,25 @@ import argparse
 import re
 import time
 import read
+import logging
+logging.basicConfig(format="%(levelname)s:%(asctime)s:%(name)s:%(message)s", datefmt="%H:%M:%S")
+
+logger = logging.getLogger('PyTB')
 
 if __name__ == '__main__':
 
     parser = argparse.ArgumentParser()
     parser.add_argument('input', nargs='+', help='Input tcpdump txt file(s)')
     parser.add_argument('--debug', action='store_true', help='Produce debug plots')
+    parser.add_argument('--log', action='store_true', help='Store logging output to file.')
 
     args = parser.parse_args()
 
     filename = time.strftime("%Y%M%dT%H%M%S") + '.hdf5'
+
+    if args.log: # log to file
+        logger.addHandler(logging.FileHandler(filename.replace('.hdf5', '.log')))
+
     # to find UDP packets in the tcpdump file,
     # we use regex to match to the start of a packet
     packet_start_re = re.compile(
