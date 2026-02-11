@@ -103,7 +103,7 @@ def unpack_raw_header(header : bytes, assert_valid : bool = True) -> dict:
     return hdr_dict
 
 
-def unpack_raw_payload(payload: bytes) -> np.ndarray:
+def unpack_raw_payload(payload: bytes, out=None) -> np.ndarray:
     """
     Unpack tightly-packed transient-buffer bytes into numpy int16 array
 
@@ -111,6 +111,9 @@ def unpack_raw_payload(payload: bytes) -> np.ndarray:
     ----------
     payload : bytes
         The transient buffer payload (7000 bytes)
+    out : ndarray, optional
+        If specified, store the output in the specified array.
+        This is passed to ``np.dot``, see docstring there for further info.
 
     Returns
     -------
@@ -128,7 +131,8 @@ def unpack_raw_payload(payload: bytes) -> np.ndarray:
     / masking to return the 2000 x 2 (samples x polarizations).
     """
     bit_array = np.unpackbits(np.frombuffer(payload, dtype=np.uint8)).reshape((-1, 2, 14))
-    values = np.dot(bit_array, bit_multiplier) - sign_conversion[bit_array[..., 0]]
+    values = np.dot(bit_array, bit_multiplier, out=out)
+    values -= sign_conversion[bit_array[..., 0]]
 
     return values
 
