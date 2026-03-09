@@ -10,6 +10,9 @@ import re
 import time
 import logging
 import socket
+import struct
+
+from read import HEADER_FORMAT
 
 # import write
 logging.basicConfig(format="%(levelname)s:%(asctime)s:%(name)s:%(message)s", datefmt="%H:%M:%S")
@@ -65,9 +68,18 @@ if __name__ == '__main__':
 
     ## Set up UDP socket
     sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    header_bytes = current_packet[42:66]
+    header_unpacked = list(struct.unpack(HEADER_FORMAT, header_bytes))
+    send_headers = []
+    for i in range(args.n):
+        header_unpacked[-1] += 2000
+        send_headers.append(
+            current_packet[:42] + struct.pack(HEADER_FORMAT, *header_unpacked)
+        )
+
     t0 = time.time()
     for i in range(args.n):
-        sender.sendto(current_packet, ("127.0.0.1", args.port))
+        sender.sendto(send_headers[i] + current_packet[66:], ("127.0.0.1", args.port))
         # time.sleep(1e-5) # send one packet per 50 us
     logger.info(f'Finished sending {args.n} packets in {time.time() - t0:.6f} s!')
 

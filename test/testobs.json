@@ -1,0 +1,9 @@
+{
+    "TESTOBS_0": {
+        "station": 0,
+        "field": "LBA",
+        "antenna_index": 18,
+        "rsn_start": 349316463409342512,
+        "n_samples": 200000000
+    }
+}
