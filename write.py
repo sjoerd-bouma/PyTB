@@ -3,6 +3,7 @@ import numpy as np
 import os
 import logging
 import read
+import utils
 
 logger = logging.getLogger('PyTB.write')
 
@@ -144,3 +145,54 @@ class HDF5Writer:
 
         logger.info(f'Wrote {n_packets} packets to {filename}')
 
+
+# TODO replace with lotus logic at some point
+def write_to_hdf5(filename : str, input_buffers : list, specifications : dict) -> int:
+    """
+    Write (unpacked) TBuf data from multiple SharedBuffer objects to an HDF5 file
+
+    """
+    dataset_map = {}
+    try:
+        with h5py.File(filename, 'a') as f: #TODO: switch to 'w'?
+            # create & map datasets to write to
+            for key, d in specifications.items():
+                dataset_map[d['antenna_index']] = tuple(
+                    utils.WriteBuffer(
+                        f.require_dataset(
+                            name=_dataset_name_from_spec(d) + pol,
+                            shape=d['n_samples'], dtype=np.int16)
+                        )
+                    for pol in ('X', 'Y'))
+
+            logger.info(f'Datasets: {dataset_map}')
+            # initialize buffers from which we get input
+            buffers = [utils.SharedBuffer(buffer_name) for buffer_name in input_buffers]
+            while buffers:
+                for i, buffer in enumerate(buffers):
+                    data, index = buffer.read()
+                    if data is not None: # write!
+                        xbuf, ybuf = dataset_map[index[0]]
+                        xbuf.write(index[1], data[:,0])
+                        ybuf.write(index[1], data[:,1])
+                        buffer.free()
+                    elif buffer._registry[-1] <= 1: # no more input expected
+                        # TODO: may need safeguard in case we reach this point before the unpacker has started?
+                        buffer.close()
+                        buffers.pop(i) # remove buffer from input list
+                    # else: risk of infinite loop if something goes wrong in SharedBuffer logic?
+
+            # finally - flush all remaining data in WriteBuffers
+            for d in dataset_map.values():
+                for buffer in d:
+                    buffer.close()
+    except Exception as e:
+        logger.exception(exc_info=e)
+
+
+def _dataset_name_from_spec(spec : dict) -> str:
+    station = spec.get('station', "UN000")
+    field = spec.get('field', 'UNK')
+    antenna_id = spec.get('antenna_index', '000')
+
+    return f'CS{station:03d}/{field}/{antenna_id}'

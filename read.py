@@ -4,13 +4,16 @@ Module to read in transient-buffer (TB) raw data packets
 """
 import numpy as np
 import struct
+import time
 import logging
+
+from utils import SharedBuffer
 
 np.set_printoptions(threshold=25) # for printing debug info
 
-logging.basicConfig(format="%(levelname)s:%(asctime)s:%(name)s:%(message)s", datefmt="%H:%M:%S")
-
 logger = logging.getLogger('PyTB.read')
+
+HEADER_FORMAT = '>cBIHHxxxBHQ' #: struct format of TBuf header
 
 # convert 1-bit f_adc to sampling rate in GHz
 sampling_rate_from_f_adc = {0: 0.16, 1: 0.2}
@@ -93,7 +96,7 @@ def unpack_raw_header(header : bytes, assert_valid : bool = True) -> dict:
             'marker', 'version_id', 'observation_id', 'station_info',
             'source_info', 'antenna_input_index',
             'nof_raw_data_per_packet', 'RSN'],
-        struct.unpack('>cBIHHxxxBHQ', header)))
+        struct.unpack(HEADER_FORMAT, header)))
 
     if assert_valid:
         assert hdr_dict['marker'] == b'r', f"Expect marker 'b'r' but found {hdr_dict['marker']}."
@@ -159,3 +162,55 @@ def parse_packet(packet : bytes) -> dict:
         data = unpack_raw_payload(packet[66:])
     )
     return results_dict
+
+
+def unpack_to_buffer(input_buffer : SharedBuffer | str, output_buffer : SharedBuffer | str, timeout : float = 30) -> None:
+    """
+    Unpack raw TB packets from input buffer to output buffer
+
+    Parameters
+    ----------
+    input_buffer : SharedBuffer | str
+        The input buffer. If a str, attempts to open an existing SharedBuffer with name ``input_buffer``.
+    output_buffer : SharedBuffer | str
+        The output buffer. If a str, attempts to open an existing SharedBuffer with name ``output_buffer``.
+
+    Other Parameters
+    ----------------
+    timeout : float, optional
+        Maximum amount of time (in seconds) to wait for the next packet from ``input_buffer``,
+        after which a TimeoutError will be raised. Default: 30
+
+    """
+    if isinstance(input_buffer, str):
+        input_buffer = SharedBuffer(input_buffer)
+    if isinstance(output_buffer, str):
+        output_buffer = SharedBuffer(output_buffer)
+
+    logger.info(f"Start unpacking from {input_buffer.name} to {output_buffer.name}...")
+    try:
+        while True:
+            raw_packet, index = input_buffer.read()
+            if index is not None:
+                logger.info(f"Unpacking packet with index {index}")
+                output_buffer.put(unpack_raw_payload(raw_packet), index)
+                input_buffer.free() # release packet from input buffer
+                last_failure_time = None # quicker than updating the time every time
+            elif input_buffer.n_connections <= 1: # buffer is empty and no more data is coming in
+                logger.info(f"Input buffer empty & disconnected, closing buffers...")
+                input_buffer.close()
+                output_buffer.close()
+                break
+            else:
+                if last_failure_time:
+                    if time.time() - last_failure_time > timeout:
+                        input_buffer.close()
+                        output_buffer.close()
+                        raise TimeoutError("No packets received for more than {timeout:.1f} s.")
+                    pass
+                else:
+                    last_failure_time = time.time()
+    except Exception as e:
+        logger.exception(exc_info=e)
+
+    return None
